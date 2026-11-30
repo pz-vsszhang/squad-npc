@@ -9,6 +9,11 @@
 - `NPCSquad.confirmDeath(id)` 接收已确认死亡的同伴 ID。最后一名活同伴死亡时解散阵营。
 - `NPCSquad.canCommand(player)` 检查当前存档的阵营状态和本地主角。新主角接管时沿用同一世界的阵营和成员 ID。
 
+## 同伴控制
+
+- `NPCSquad.spawnOpeningCompanion(id, square)` 在可用地图格生成并绑定一名待生成的开局同伴，成功后登记到世界存档。
+- 右键点击场景中的活同伴，在其菜单中选择「原地待命」或「跟随」。跟随在已加载的同层区域内执行，读档或更换主角后可重新下达指令。
+
 ## 本地验证
 
 1. 把仓库里的 `NPCSquad` 目录复制到 `~/Zomboid/mods/`。`42` 和 `common` 应位于同一层。
@@ -16,3 +21,5 @@
 3. 进入存档后查看 `~/Zomboid/console.txt`，应出现 `[NPC Squad] World data ready (schema 2)`。存档退出并重新载入后，确认日志再次出现。
 
 在仓库根目录运行 `lua tests/world_data.lua` 可检查旧档迁移、开局重试、继任、死亡归档和世界隔离。
+
+将 `tests/control.lua` 作为依赖 `NPCSquad` 的测试模组客户端脚本，在独立的 Build 42 调试沙盒运行。启用调试选项 `DebugScenario.ForceLaunch` 后，脚本自动运行场景并输出 `[T03] A03_PASS`。

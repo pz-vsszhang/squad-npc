@@ -131,6 +131,10 @@ function NPCSquad.canCommand(player)
         and player ~= nil and player == getSpecificPlayer(0) and not player:isDead()
 end
 
+function NPCSquad.getCompanions()
+    return worldData and worldData.companions
+end
+
 function NPCSquad.confirmDeath(id)
     local companion = worldData and worldData.companions[id]
     if not companion then
