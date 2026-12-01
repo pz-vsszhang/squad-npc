@@ -28,6 +28,16 @@ local function spawnActor(id, profile, square)
     local desc = SurvivorFactory.CreateSurvivor()
     desc:setForename(profile.name or desc:getForename())
     if profile.name then desc:setSurname("") end
+    if profile.professionId then
+        local professions = CharacterProfessionDefinition.getProfessions()
+        for i = 0, professions:size() - 1 do
+            local kind = professions:get(i):getType()
+            if tostring(kind) == profile.professionId then
+                desc:setCharacterProfession(kind)
+                break
+            end
+        end
+    end
     local actor = IsoPlayer.new(cell, desc, square:getX(), square:getY(), square:getZ())
     if IsoPlayer.getInstance() ~= player then IsoPlayer.setInstance(player) end
     actor:setNpc(true)
@@ -51,6 +61,25 @@ function NPCSquad.spawnOpeningCompanion(id, square)
     NPCSquad.confirmOpeningSpawn(id, actor:getX(), actor:getY(), actor:getZ())
     bindings[id] = { actor = actor }
     return actor
+end
+
+local function spawnPending(player)
+    local origin = player and not player:isDead() and player:getCurrentSquare()
+    if not origin then return end
+    local pending = NPCSquad.prepareOpening()
+    if not pending then return end
+
+    -- ponytail: try one companion per update at a reachable adjacent square; retry as the player moves.
+    for id in pairs(pending) do
+        for i = 0, 7 do
+            local square = origin:getAdjacentSquare(IsoDirections.fromIndex(i))
+            if square and square:getMovingObjects():isEmpty() and origin:canReachTo(square)
+                and NPCSquad.spawnOpeningCompanion(id, square) then
+                return
+            end
+        end
+        return
+    end
 end
 
 local function restoreActor(id, record, cell)
@@ -144,6 +173,7 @@ local function update()
             bindings[id] = nil
         end
     end
+    spawnPending(player)
 end
 
 local function getCommandable(actor, player)
