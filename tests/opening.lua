@@ -1,8 +1,10 @@
 -- Install as a client script in a test mod requiring NPCSquad, with a fresh debug cache.
 local primary, other = "NPC_Squad_T04_A", "NPC_Squad_T04_B"
-local first, second = "companion-1", "companion-2"
+local first, second, third = "companion-1", "companion-2", "companion-3"
 local spawnX, spawnY = 10656, 10635
 local stageFile = "npc-squad-t04-stage.txt"
+local recruitFile = "npc-squad-t06-recruit.txt"
+local recruitedProfession = "base:fisherman"
 local started, ticks, travel, homeX, homeY, homeZ
 
 local function log(message)
@@ -24,6 +26,39 @@ local function leave(nextStage)
     started, ticks = nil, nil
     save(true)
     getCore():exitToMenu()
+end
+
+local function recruitedName()
+    local file = assert(getFileReader(recruitFile, false))
+    local name = file:readLine()
+    file:close()
+    return assert(name)
+end
+
+local function checkRoster(...)
+    local panel = assert(NPCSquad.panel)
+    local expected = {}
+    local records = { ... }
+    for _, record in ipairs(records) do expected[record.id] = record end
+    assert(panel:isVisible() and panel.roster:size() == #records)
+    for _, item in ipairs(panel.roster.items) do
+        assert(expected[item.id] == item.item and item.text == item.item.name)
+        expected[item.id] = nil
+    end
+end
+
+local function recruitFromPanel()
+    local panel = assert(NPCSquad.panel)
+    local combo = panel.professions
+    for i = 1, combo:getOptionCount() do
+        if combo:getOptionData(i) == recruitedProfession then
+            combo.selected = i
+            panel.recruitButton:forceClick()
+            assert(panel.feedback:getName() == getText("UI_NPCSquad_Recruited"))
+            return
+        end
+    end
+    error("Missing recruitment occupation " .. recruitedProfession)
 end
 
 local function openEditor(screen)
@@ -172,6 +207,16 @@ local function checkActor(record, name, job)
     return match
 end
 
+local function checkNoActor(record)
+    assert(record.state == "dead" and not NPCSquad.isCompanionLoaded(record.id))
+    local square = assert(getCell():getGridSquare(math.floor(record.x), math.floor(record.y), record.z))
+    local objects = square:getMovingObjects()
+    for i = 0, objects:size() - 1 do
+        local object = objects:get(i)
+        assert(not instanceof(object, "IsoPlayer") or object:getModData().npcSquadId ~= record.id)
+    end
+end
+
 local function kill(actor)
     actor:getBodyDamage():ReduceGeneralHealth(1000)
     actor:setHealth(0)
@@ -180,10 +225,16 @@ end
 Events.OnTickEvenPaused.Add(function()
     if not ticks then return end
     ticks = ticks + 1
-    if ticks < 150 then return end
+    local faceRecruit = ticks == 100 and phase == "successor" and not travel
+    if ticks < 150 and not faceRecruit then return end
     local player = assert(getSpecificPlayer(0))
     local store = ModData.getOrCreate("NPCSquad")
-    local a, b = store.companions[first], store.companions[second]
+    local a, b, recruit = store.companions[first], store.companions[second], store.companions[third]
+    if faceRecruit then
+        local actor = checkActor(recruit, recruitedName(), recruitedProfession)
+        player:faceLocation(actor:getX(), actor:getY())
+        return
+    end
     assert(getWorld():getWorld() == (phase == "new-b" and other or primary))
 
     if phase == "new-a" then
@@ -192,32 +243,58 @@ Events.OnTickEvenPaused.Add(function()
         assert(actorA:getCurrentSquare() ~= actorB:getCurrentSquare())
         assert(actorA:DistToSquared(player) <= 4 and actorB:DistToSquared(player) <= 4)
         assert(store.squad.openingApplied and not NPCSquad.prepareOpening())
+        assert(not recruit and store.nextCompanionId == 3)
+        checkRoster(a, b)
         log("OPENING_PASS " .. getWorld():getWorld())
+        recruitFromPanel()
+        recruit = assert(store.companions[third])
+        assert(store.nextCompanionId == 4 and recruit.order == "stay")
+        checkRoster(a, b, recruit)
+        local file = getFileWriter(recruitFile, true, false)
+        file:write(recruit.name .. "\n")
+        file:close()
+        phase, ticks = "mixed-roster", 0
+    elseif phase == "mixed-roster" then
+        local actor = checkActor(recruit, recruitedName(), recruitedProfession)
+        assert(actor:DistToSquared(player) <= 4)
+        assert(actor:getCurrentSquare() ~= checkActor(a, "Avery", "base:doctor"):getCurrentSquare())
+        assert(actor:getCurrentSquare() ~= checkActor(b, "Casey", "base:carpenter"):getCurrentSquare())
+        print("[T06] MIXED_ROSTER_PASS opening=" .. first .. "," .. second .. " recruit=" .. third)
         leave("new-b")
     elseif phase == "new-b" then
         checkActor(a, "River", "base:fisherman")
-        assert(not b and store.nextCompanionId == 2 and NPCSquad.canCommand(player))
+        assert(not b and not recruit and store.nextCompanionId == 2 and NPCSquad.canCommand(player))
+        checkRoster(a)
         log("WORLD_B_PASS " .. getWorld():getWorld())
         leave("reopen-a")
     elseif phase == "reopen-a" then
         checkActor(a, "Avery", "base:doctor")
         checkActor(b, "Casey", "base:carpenter")
+        checkActor(recruit, recruitedName(), recruitedProfession)
+        assert(store.nextCompanionId == 4)
+        checkRoster(a, b, recruit)
+        print("[T06] MIXED_RESTORE_PASS opening=" .. first .. "," .. second .. " recruit=" .. third)
         log("A02_PASS saved IDs restored")
-        log("A06_PASS isolated rosters in both worlds and restored original")
+        log("A06_PASS both left panels showed their own roster and the original roster was restored")
+        kill(checkActor(a, "Avery", "base:doctor"))
         kill(checkActor(b, "Casey", "base:carpenter"))
         kill(player)
         phase = "player-death"
         ticks = 0
     elseif phase == "player-death" then
-        assert(b.state == "dead" and a.state == "alive" and player:isDead())
+        assert(a.state == "dead" and b.state == "dead" and recruit.state == "alive" and player:isDead())
         assert(not NPCSquad.canCommand(player) and store.squad.state == "active")
         log("PLAYER_DEATH_PASS")
         leave("successor")
     elseif phase == "successor" then
         assert(player:getDescriptor():getForename() == "Successor" and NPCSquad.canCommand(player))
-        assert(b.state == "dead" and store.squad.state == "active")
+        assert(a.state == "dead" and b.state == "dead" and store.squad.state == "active" and store.nextCompanionId == 4)
         if not travel then
-            local actor = checkActor(a, "Avery", "base:doctor")
+            checkNoActor(a)
+            checkNoActor(b)
+            checkRoster(a, b, recruit)
+            local actor = checkActor(recruit, recruitedName(), recruitedProfession)
+            print("[T06] A01_RESTORE_PASS live=" .. third .. " archived=" .. first .. "," .. second)
             local x, y = ISCoordConversion.ToScreen(actor:getX(), actor:getY(), actor:getZ())
             local zoom = getCore():getZoom(0)
             ISObjectClickHandler.doRClick(actor, math.floor(x / zoom), math.floor((y - 50) / zoom))
@@ -225,33 +302,35 @@ Events.OnTickEvenPaused.Add(function()
             local order = assert(context:getOptionFromName(getText("ContextMenu_NPCSquad_Follow")))
             assert(order.target == actor)
             order.onSelect(order.target, order.param1, order.param2)
-            assert(a.order == "follow")
-            context:hideAndChildren()
-            local stayMenu = ISWorldMenuElements.NPCSquad()
-            stayMenu.createMenu({ player = player, object = actor, context = context })
+            assert(recruit.order == "follow")
             local stay = assert(context:getOptionFromName(getText("ContextMenu_NPCSquad_Stay")))
             stay.onSelect(stay.target, stay.param1, stay.param2)
-            assert(a.order == "stay")
+            assert(recruit.order == "stay")
+            context:hideAndChildren()
             log("SUCCESSOR_COMMAND_PASS")
             homeX, homeY, homeZ = player:getX(), player:getY(), player:getZ()
             player:teleportTo(homeX + 500, homeY, homeZ)
             travel, ticks = "away", 0
         elseif travel == "away" then
-            assert(not getCell():getGridSquare(math.floor(a.x), math.floor(a.y), a.z))
-            assert(a.state == "alive" and store.squad.state == "active")
+            assert(not getCell():getGridSquare(math.floor(recruit.x), math.floor(recruit.y), recruit.z))
+            assert(recruit.state == "alive" and store.squad.state == "active")
             log("CHUNK_UNLOAD_PASS")
             player:teleportTo(homeX, homeY, homeZ)
             travel, ticks = "return", 0
         else
-            kill(checkActor(a, "Avery", "base:doctor"))
+            kill(checkActor(recruit, recruitedName(), recruitedProfession))
             log("CHUNK_RETURN_PASS")
             phase, ticks = "last-death", 0
         end
     elseif phase == "last-death" then
-        assert(a.state == "dead" and b.state == "dead" and store.squad.state == "disbanded")
+        assert(recruit.state == "dead" and store.squad.state == "disbanded")
         leave("disbanded")
     elseif phase == "disbanded" then
-        assert(a.state == "dead" and b.state == "dead" and store.squad.state == "disbanded")
+        checkNoActor(a)
+        checkNoActor(b)
+        checkNoActor(recruit)
+        checkRoster(a, b, recruit)
+        assert(store.squad.state == "disbanded" and store.nextCompanionId == 4)
         assert(not NPCSquad.canCommand(player))
         log("A04_PASS successor, chunk reload, disbanded reread")
         ticks = nil

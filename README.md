@@ -34,6 +34,6 @@
 
 将 `tests/control.lua` 作为依赖 `NPCSquad` 的测试模组客户端脚本，在独立的 Build 42 调试沙盒运行。启用调试选项 `DebugScenario.ForceLaunch` 后，脚本自动运行场景并输出 `[T03] A03_PASS`。
 
-将 `tests/opening.lua` 作为另一测试模组的客户端脚本，在全新的 Build 42 调试缓存中运行。脚本会操作原版单人菜单，创建两个测试世界，并验证开局、同档继任和世界隔离。通过时输出 `[T04] A02_PASS`、`[T04] A04_PASS` 和 `[T04] A06_PASS`。
+将 `tests/opening.lua` 作为另一测试模组的客户端脚本，在全新的 Build 42 调试缓存中运行。脚本从原版单人菜单创建两个世界，验证开局与面板招募共用同伴 ID、同档读回、继任和面板隔离。通过时输出 `[T06] MIXED_RESTORE_PASS`，以及 `[T04] A02_PASS`、`[T04] A04_PASS` 和 `[T04] A06_PASS`。
 
 将 `tests/panel.lua` 作为依赖 `NPCSquad` 的测试模组客户端脚本，启用 `DebugScenario.ForceLaunch`。通过时输出 `[T05] A05_PASS`。
