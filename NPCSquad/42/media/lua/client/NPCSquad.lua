@@ -19,6 +19,26 @@ local function hasLivingCompanion(companions)
     return false
 end
 
+local function availableCompanionId()
+    local serial = worldData.nextCompanionId
+    local id = "companion-" .. serial
+    while worldData.companions[id] or worldData.squad.openingPending[id] do
+        serial = serial + 1
+        id = "companion-" .. serial
+    end
+    return id, serial + 1
+end
+
+local function registerCompanion(id, profile, x, y, z)
+    local companion = {
+        id = id, name = profile.name, professionId = profile.professionId,
+        state = "alive", order = "stay", x = x, y = y, z = z,
+    }
+    worldData.companions[id] = companion
+    worldData.squad.state = "active"
+    return companion
+end
+
 local function clearWorldData()
     worldData = nil
     newWorld = false
@@ -89,9 +109,9 @@ function NPCSquad.prepareOpening(profiles)
     end
 
     for _, profile in ipairs(profiles) do
-        local id = "companion-" .. worldData.nextCompanionId
-        worldData.nextCompanionId = worldData.nextCompanionId + 1
+        local id, nextId = availableCompanionId()
         squad.openingPending[id] = { name = profile.name, professionId = profile.professionId }
+        worldData.nextCompanionId = nextId
     end
     return squad.openingPending
 end
@@ -115,20 +135,30 @@ function NPCSquad.confirmOpeningSpawn(id, x, y, z)
         return nil, "invalid_position"
     end
 
-    local companion = {
-        id = id, name = profile.name, professionId = profile.professionId,
-        state = "alive", order = "stay", x = x, y = y, z = z,
-    }
-    worldData.companions[id] = companion
+    local companion = registerCompanion(id, profile, x, y, z)
     squad.openingPending[id] = nil
     squad.openingApplied = not hasEntries(squad.openingPending)
-    squad.state = "active"
     return companion
 end
 
+function NPCSquad.canRecruit(player)
+    return worldData ~= nil and player ~= nil and player == getSpecificPlayer(0) and not player:isDead()
+end
+
 function NPCSquad.canCommand(player)
-    return worldData ~= nil and worldData.squad.state == "active"
-        and player ~= nil and player == getSpecificPlayer(0) and not player:isDead()
+    return NPCSquad.canRecruit(player) and worldData.squad.state == "active"
+end
+
+-- Spawning is synchronous. A failure leaves the roster, state and next ID intact.
+function NPCSquad.recruitCompanion(player, professionId, spawn)
+    if not NPCSquad.canRecruit(player) then return nil, "unavailable" end
+    local id, nextId = availableCompanionId()
+    local name, x, y, z = spawn(id)
+    if not name then return nil, "spawn_failed" end
+
+    local companion = registerCompanion(id, { name = name, professionId = professionId }, x, y, z)
+    worldData.nextCompanionId = nextId
+    return companion
 end
 
 function NPCSquad.getCompanions()

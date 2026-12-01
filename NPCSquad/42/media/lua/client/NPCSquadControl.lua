@@ -22,64 +22,116 @@ local function companionId(actor)
     end
 end
 
-local function spawnActor(id, profile, square)
-    local cell = getCell()
-    local player = IsoPlayer.getInstance()
-    local desc = SurvivorFactory.CreateSurvivor()
-    desc:setForename(profile.name or desc:getForename())
-    if profile.name then desc:setSurname("") end
-    if profile.professionId then
-        local professions = CharacterProfessionDefinition.getProfessions()
-        for i = 0, professions:size() - 1 do
-            local kind = professions:get(i):getType()
-            if tostring(kind) == profile.professionId then
-                desc:setCharacterProfession(kind)
-                break
-            end
+local function findProfession(id)
+    if not id then return nil end
+    local professions = CharacterProfessionDefinition.getProfessions()
+    for i = 0, professions:size() - 1 do
+        local kind = professions:get(i):getType()
+        if tostring(kind) == id then return kind end
+    end
+end
+
+local function spawnActor(id, name, profession, square)
+    local cell, player = getCell(), IsoPlayer.getInstance()
+    local actor
+    local ok = pcall(function()
+        local desc = SurvivorFactory.CreateSurvivor()
+        name = name or (desc:getForename() .. " " .. desc:getSurname())
+        desc:setForename(name)
+        desc:setSurname("")
+        if profession then desc:setCharacterProfession(profession) end
+        actor = IsoPlayer.new(cell, desc, square:getX(), square:getY(), square:getZ())
+        if not actor then return end
+        actor:setNpc(true)
+        actor:getModData().npcSquadId = id
+        actor:Dressup(desc)
+        actor:setCurrent(square)
+        actor:setSceneCulled(false)
+        if not cell:getObjectList():contains(actor) then
+            cell:getAddList():add(actor)
         end
-    end
-    local actor = IsoPlayer.new(cell, desc, square:getX(), square:getY(), square:getZ())
+    end)
     if IsoPlayer.getInstance() ~= player then IsoPlayer.setInstance(player) end
-    actor:setNpc(true)
-    actor:getModData().npcSquadId = id
-    actor:Dressup(desc)
-    actor:setCurrent(square)
-    actor:setSceneCulled(false)
-    if not cell:getObjectList():contains(actor) then
-        cell:getAddList():add(actor)
+    if not ok then
+        if actor then
+            actor:removeFromWorld()
+            actor:removeFromSquare()
+        end
+        return nil
     end
-    return actor
+    return actor, name
+end
+
+local function isSpawnSquareFree(square)
+    if not square or not square:isFree(false) or not square:getMovingObjects():isEmpty() then return false end
+    -- Include actors queued to enter the cell on the next update.
+    for _, binding in pairs(bindings) do
+        local actor = binding.actor
+        if actor and actor:getCurrentSquare() == square and not actor:isDead() then return false end
+    end
+    return true
+end
+
+local function findSpawnSquare(player)
+    local origin = player and not player:isDead() and player:getCurrentSquare()
+    if not origin then return nil end
+    for i = 0, 7 do
+        local square = origin:getAdjacentSquare(IsoDirections.fromIndex(i))
+        if isSpawnSquareFree(square) and origin:canReachTo(square) then return square end
+    end
 end
 
 function NPCSquad.spawnOpeningCompanion(id, square)
     if not syncWorld() then return nil end
     if bindings[id] and bindings[id].actor then return bindings[id].actor end
     local pending = NPCSquad.prepareOpening()
-    if not pending or not pending[id] or not square or not square:isFree(false) then return nil end
+    local profile = pending and pending[id]
+    if not profile or not isSpawnSquareFree(square) then return nil end
 
-    local actor = spawnActor(id, pending[id], square)
+    local actor = spawnActor(id, profile.name, findProfession(profile.professionId), square)
+    if not actor then return nil end
     NPCSquad.confirmOpeningSpawn(id, actor:getX(), actor:getY(), actor:getZ())
     bindings[id] = { actor = actor }
     return actor
 end
 
 local function spawnPending(player)
-    local origin = player and not player:isDead() and player:getCurrentSquare()
-    if not origin then return end
+    if not player or player:isDead() then return end
     local pending = NPCSquad.prepareOpening()
     if not pending then return end
 
-    -- ponytail: try one companion per update at a reachable adjacent square; retry as the player moves.
+    -- ponytail: try one adjacent spawn per update; retry as the player moves.
     for id in pairs(pending) do
-        for i = 0, 7 do
-            local square = origin:getAdjacentSquare(IsoDirections.fromIndex(i))
-            if square and square:getMovingObjects():isEmpty() and origin:canReachTo(square)
-                and NPCSquad.spawnOpeningCompanion(id, square) then
-                return
-            end
-        end
+        NPCSquad.spawnOpeningCompanion(id, findSpawnSquare(player))
         return
     end
+end
+
+function NPCSquad.recruitNearby(player, professionId)
+    if not syncWorld() or not NPCSquad.canRecruit(player) then return nil, "unavailable" end
+    local profession = findProfession(professionId)
+    if not profession then return nil, "invalid_profession" end
+    local square = findSpawnSquare(player)
+    if not square then return nil, "no_square" end
+
+    return NPCSquad.recruitCompanion(player, professionId, function(id)
+        local actor, name = spawnActor(id, nil, profession, square)
+        if not actor then return nil end
+        bindings[id] = { actor = actor }
+        return name, actor:getX(), actor:getY(), actor:getZ()
+    end)
+end
+
+local function getLoadedSquare(actor, cell)
+    local square = actor:getCurrentSquare()
+    if square and cell:getGridSquare(square:getX(), square:getY(), square:getZ()) == square then return square end
+end
+
+function NPCSquad.isCompanionLoaded(id)
+    if not syncWorld() then return false end
+    local binding, cell = bindings[id], getCell()
+    local actor = binding and binding.actor
+    return cell and actor and cell:getObjectList():contains(actor) and getLoadedSquare(actor, cell) ~= nil
 end
 
 local function restoreActor(id, record, cell)
@@ -91,7 +143,7 @@ local function restoreActor(id, record, cell)
         local actor = objects:get(i)
         if companionId(actor) == id then return actor end
     end
-    if square:isFree(false) then return spawnActor(id, record, square) end
+    if square:isFree(false) then return spawnActor(id, record.name, findProfession(record.professionId), square) end
 end
 
 local function stop(binding)
@@ -155,8 +207,7 @@ local function update()
                     binding.actor = nil
                 end
             else
-                local square = actor:getCurrentSquare()
-                if square and cell:getGridSquare(square:getX(), square:getY(), square:getZ()) == square then
+                if getLoadedSquare(actor, cell) then
                     record.x, record.y, record.z = actor:getX(), actor:getY(), actor:getZ()
                     -- A follow target is set by a command, so a successor never inherits it implicitly.
                     if record.order == "follow" and canCommand and binding.target == player then

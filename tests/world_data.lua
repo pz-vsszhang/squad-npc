@@ -119,6 +119,30 @@ store.save("world-a", reopened)
 
 local dissolved = enter("world-a", false)
 assert(dissolved.squad.state == "disbanded" and dissolved.companions[first].state == "dead")
+refused("spawn_failed", NPCSquad.recruitCompanion(player, "base:doctor", function(id)
+    assert(id == "companion-3")
+end))
+assert(dissolved.squad.state == "disbanded" and dissolved.nextCompanionId == 3)
+local recruit = assert(NPCSquad.recruitCompanion(player, "base:doctor", function(id)
+    assert(id == "companion-3")
+    return "Riley", 4.5, 6, 0
+end))
+assert(dissolved.squad.state == "active" and dissolved.nextCompanionId == 4)
+assert(recruit.name == "Riley" and recruit.professionId == "base:doctor" and recruit.order == "stay")
+assert(dissolved.companions[first].state == "dead" and dissolved.companions[second].state == "dead")
+store.save("world-a", dissolved)
+assert(enter("world-a", false).companions[recruit.id].name == "Riley")
+
+store.save("legacy-ids", {
+    schemaVersion = 1, companions = { [first] = { id = first, name = "Preserved", state = "alive" } },
+})
+local legacyIds = enter("legacy-ids", false)
+assert(NPCSquad.recruitCompanion(player, "base:doctor", function(id)
+    assert(id == second)
+    return "New companion", 4.5, 6, 0
+end))
+assert(legacyIds.companions[first].name == "Preserved" and legacyIds.nextCompanionId == 3)
+
 local independent = enter("world-b", false)
 assert(independent.squad.state == "active" and independent.companions[first].name == "River")
 assert(independent.companions[second] == nil and NPCSquad.canCommand(player))
@@ -133,5 +157,5 @@ local future = enter("future-schema", true)
 refused("world_unavailable", NPCSquad.prepareOpening(profiles))
 assert(future.schemaVersion == 3 and future.marker == "preserve")
 
-print("PASS: schema 1 migration, opening retries, successor, death archive, world isolation")
+print("PASS: schema 1 migration, opening retries, successor, death archive, recruitment, world isolation")
 return true

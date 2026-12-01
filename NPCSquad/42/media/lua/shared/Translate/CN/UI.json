@@ -1,5 +1,16 @@
 {
     "UI_NPCSquad_Opening": "开局同伴",
     "UI_NPCSquad_OpeningHint": "填写姓名并选择职业。姓名留空可跳过该同伴。",
-    "UI_NPCSquad_CompanionName": "同伴 %1 的姓名"
+    "UI_NPCSquad_CompanionName": "同伴 %1 的姓名",
+    "UI_NPCSquad_Panel": "同伴",
+    "UI_NPCSquad_Empty": "暂无同伴",
+    "UI_NPCSquad_Recruit": "招募所选职业",
+    "UI_NPCSquad_Recruited": "同伴已加入队伍。",
+    "UI_NPCSquad_NoSquare": "附近没有空位，移动后可重试。",
+    "UI_NPCSquad_InvalidProfession": "请选择有效的职业。",
+    "UI_NPCSquad_SpawnFailed": "招募失败，请重试。",
+    "UI_NPCSquad_Alive": "存活",
+    "UI_NPCSquad_Unloaded": "存活（未加载）",
+    "UI_NPCSquad_Dead": "已死亡",
+    "UI_NPCSquad_UnknownProfession": "职业未知"
 }
