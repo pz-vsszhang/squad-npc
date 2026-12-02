@@ -1,9 +1,9 @@
 require "NPCSquadControl"
 require "ISUI/ISCollapsableWindow"
-require "ISUI/ISComboBox"
 require "ISUI/ISLabel"
 require "ISUI/ISScrollingListBox"
 
+local Editor = require "NPCSquadTraitEditor"
 local Panel = ISCollapsableWindow:derive("NPCSquadPanel")
 local font = UIFont.Small
 local lineHeight = getTextManager():getFontHeight(font)
@@ -11,10 +11,6 @@ local padding = 8
 local orderText = {
     stay = "ContextMenu_NPCSquad_Stay",
     follow = "ContextMenu_NPCSquad_Follow",
-}
-local failureText = {
-    invalid_profession = "UI_NPCSquad_InvalidProfession",
-    no_square = "UI_NPCSquad_NoSquare",
 }
 
 local function drawMember(list, y, item)
@@ -61,15 +57,20 @@ function Panel:refresh()
         end
     end
     self.empty:setVisible(self.roster:size() == 0)
-    self.recruitButton:setEnable(NPCSquad.canRecruit(getSpecificPlayer(0)) and self.professions:getOptionCount() > 0)
+    self.recruitButton:setEnable(NPCSquad.canRecruit(getSpecificPlayer(0)))
 end
 
 function Panel:recruit()
-    local id = self.professions:getOptionData(self.professions.selected)
-    local record, reason = NPCSquad.recruitNearby(getSpecificPlayer(0), id)
-    self:refresh()
-    self.feedback:setName(getText(record and "UI_NPCSquad_Recruited"
-        or failureText[reason] or "UI_NPCSquad_SpawnFailed"))
+    if self.traitDialog or not NPCSquad.canRecruit(getSpecificPlayer(0)) then return end
+    self.traitDialog = Editor.open(self.recruitProfession or tostring(CharacterProfession.UNEMPLOYED), {}, true,
+        function(profile, professionId)
+            self.traitDialog = nil
+            if not profile then return end
+            self.recruitProfession = professionId
+            local record, reason, label, other = NPCSquad.recruitNearby(getSpecificPlayer(0), professionId, profile.traitIds)
+            self:refresh()
+            self.feedback:setName(record and getText("UI_NPCSquad_Recruited") or Editor.message(reason, label, other))
+        end)
 end
 
 function Panel:createChildren()
@@ -91,20 +92,14 @@ function Panel:createChildren()
 
     y = self.roster:getBottom() + padding
     local controlHeight = lineHeight + 8
-    self.professions = ISComboBox:new(padding, y, width, controlHeight)
-    self.professions:initialise()
-    self.professions.tooltip = { defaultTooltip = getText("UI_characreation_occupation") }
     self.professionNames = {}
     local professions = CharacterProfessionDefinition.getProfessions()
     for i = 0, professions:size() - 1 do
         local definition = professions:get(i)
         local id, name = tostring(definition:getType()), definition:getUIName()
         self.professionNames[id] = name
-        self.professions:addOptionWithData(name, id)
     end
-    self:addChild(self.professions)
 
-    y = self.professions:getBottom() + padding
     self.recruitButton = ISButton:new(padding, y, width, controlHeight, getText("UI_NPCSquad_Recruit"), self, self.recruit)
     self.recruitButton:initialise()
     self:addChild(self.recruitButton)
@@ -116,6 +111,8 @@ end
 
 local function removePanel()
     if NPCSquad.panel then
+        local dialog = NPCSquad.panel.traitDialog
+        if dialog then dialog:destroy() end
         NPCSquad.panel:removeFromUIManager()
         NPCSquad.panel = nil
     end

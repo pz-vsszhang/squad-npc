@@ -3,6 +3,8 @@ require "ISCoordConversion"
 require "TimedActions/WalkToTimedAction"
 require "TimedActions/ISTimedActionQueue"
 
+local Profile = require "NPCSquadProfile"
+local Snapshot = require "NPCSquadSnapshot"
 local companions
 local bindings = {}
 local tick = 0
@@ -22,44 +24,46 @@ local function companionId(actor)
     end
 end
 
-local function findProfession(id)
-    if not id then return nil end
-    local professions = CharacterProfessionDefinition.getProfessions()
-    for i = 0, professions:size() - 1 do
-        local kind = professions:get(i):getType()
-        if tostring(kind) == id then return kind end
-    end
-end
-
-local function spawnActor(id, name, profession, square)
+local function spawnActor(id, name, profession, square, profile, snapshot)
     local cell, player = getCell(), IsoPlayer.getInstance()
-    local actor
-    local ok = pcall(function()
+    local actor, initialSnapshot
+    local ok, reason = pcall(function()
         local desc = SurvivorFactory.CreateSurvivor()
         name = name or (desc:getForename() .. " " .. desc:getSurname())
         desc:setForename(name)
         desc:setSurname("")
-        if profession then desc:setCharacterProfession(profession) end
+        if profession then desc:setCharacterProfession(profession:getType()) end
+        if profile then desc:setProfessionSkills(profession) end
         actor = IsoPlayer.new(cell, desc, square:getX(), square:getY(), square:getZ())
         if not actor then return end
+        if snapshot then
+            Snapshot.restore(actor, snapshot, id)
+            actor:setX(square:getX() + 0.5)
+            actor:setY(square:getY() + 0.5)
+            actor:setZ(square:getZ())
+        end
         actor:setNpc(true)
         actor:getModData().npcSquadId = id
-        actor:Dressup(desc)
+        if not snapshot then actor:Dressup(desc) end
+        if profile and Profile.initialize(actor, profile) == false then return "profile initialization failed" end
         actor:setCurrent(square)
         actor:setSceneCulled(false)
+        if profile then initialSnapshot = Snapshot.capture(actor) end
         if not cell:getObjectList():contains(actor) then
             cell:getAddList():add(actor)
         end
     end)
     if IsoPlayer.getInstance() ~= player then IsoPlayer.setInstance(player) end
-    if not ok then
+    if not ok or reason then
         if actor then
+            cell:getAddList():remove(actor)
             actor:removeFromWorld()
             actor:removeFromSquare()
         end
+        print("[NPC Squad] Could not create " .. id .. " (" .. tostring(reason) .. ")")
         return nil
     end
-    return actor, name
+    return actor, name, initialSnapshot
 end
 
 local function isSpawnSquareFree(square)
@@ -88,9 +92,13 @@ function NPCSquad.spawnOpeningCompanion(id, square)
     local profile = pending and pending[id]
     if not profile or not isSpawnSquareFree(square) then return nil end
 
-    local actor = spawnActor(id, profile.name, findProfession(profile.professionId), square)
+    local setup = Profile.resolve(profile.professionId, profile.traitIds or {})
+    -- Opening requests already pending in older saves used the original budget.
+    if not setup or (profile.traitIds and setup.points < 0) then return nil end
+    local actor, _, snapshot = spawnActor(id, profile.name, setup.profession, square, setup)
     if not actor then return nil end
-    NPCSquad.confirmOpeningSpawn(id, actor:getX(), actor:getY(), actor:getZ())
+    local record = NPCSquad.confirmOpeningSpawn(id, actor:getX(), actor:getY(), actor:getZ())
+    record.snapshot = snapshot
     bindings[id] = { actor = actor }
     return actor
 end
@@ -107,19 +115,21 @@ local function spawnPending(player)
     end
 end
 
-function NPCSquad.recruitNearby(player, professionId)
+function NPCSquad.recruitNearby(player, professionId, traitIds)
     if not syncWorld() or not NPCSquad.canRecruit(player) then return nil, "unavailable" end
-    local profession = findProfession(professionId)
-    if not profession then return nil, "invalid_profession" end
+    if traitIds == nil then traitIds = {} end
+    local setup, reason, label, other = Profile.resolve(professionId, traitIds)
+    if not setup then return nil, reason, label, other end
+    if setup.points < 0 then return nil, "points_short" end
     local square = findSpawnSquare(player)
     if not square then return nil, "no_square" end
 
     return NPCSquad.recruitCompanion(player, professionId, function(id)
-        local actor, name = spawnActor(id, nil, profession, square)
+        local actor, name, snapshot = spawnActor(id, nil, setup.profession, square, setup)
         if not actor then return nil end
         bindings[id] = { actor = actor }
-        return name, actor:getX(), actor:getY(), actor:getZ()
-    end)
+        return name, actor:getX(), actor:getY(), actor:getZ(), snapshot
+    end, setup.traitIds)
 end
 
 local function getLoadedSquare(actor, cell)
@@ -143,7 +153,27 @@ local function restoreActor(id, record, cell)
         local actor = objects:get(i)
         if companionId(actor) == id then return actor end
     end
-    if square:isFree(false) then return spawnActor(id, record.name, findProfession(record.professionId), square) end
+    if square:isFree(false) then
+        return spawnActor(id, record.name, Profile.findProfession(record.professionId), square, nil, record.snapshot)
+    end
+end
+
+local function saveActor(record, actor)
+    local ok, snapshot = pcall(Snapshot.capture, actor)
+    if ok then
+        record.snapshot = snapshot
+    else
+        print("[NPC Squad] Could not save " .. record.id .. " (" .. tostring(snapshot) .. ")")
+    end
+    return ok
+end
+
+local function saveCompanions()
+    if not syncWorld() then return end
+    for id, binding in pairs(bindings) do
+        local record, actor = companions[id], binding.actor
+        if record and record.state == "alive" and actor and not actor:isDead() then saveActor(record, actor) end
+    end
 end
 
 local function stop(binding)
@@ -222,7 +252,7 @@ local function update()
             elseif not cell:getObjectList():contains(actor) then
                 if not cell:getAddList():contains(actor) then
                     stop(binding)
-                    binding.actor = nil
+                    if saveActor(record, actor) then binding.actor = nil end
                 end
             else
                 if getLoadedSquare(actor, cell) then
@@ -307,5 +337,6 @@ function ISWorldMenuElements.NPCSquad()
 end
 
 Events.OnTick.Add(update)
+Events.OnSave.Add(saveCompanions)
 Events.OnPlayerDeath.Add(onPlayerDeath)
 Events.OnMainMenuEnter.Add(syncWorld)

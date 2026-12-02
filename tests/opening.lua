@@ -4,7 +4,10 @@ local first, second, third, fourth = "companion-1", "companion-2", "companion-3"
 local spawnX, spawnY = 10656, 10635
 local stageFile = "npc-squad-t04-stage.txt"
 local recruitFile = "npc-squad-t06-recruit.txt"
-local recruitedProfession = "base:fisherman"
+local progressFile = "npc-squad-t10-progress.txt"
+local recruitedProfession = "base:mechanics"
+local selectedTraits = { "base:handy", "base:smoker" }
+local budgetSamples
 local started, ticks, travel, homeX, homeY, homeZ
 local follower, startX, startY, stoppedX, stoppedY
 
@@ -48,18 +51,114 @@ local function checkRoster(...)
     end
 end
 
-local function recruitFromPanel()
-    local panel = assert(NPCSquad.panel)
-    local combo = panel.professions
+local function selectData(combo, id)
     for i = 1, combo:getOptionCount() do
-        if combo:getOptionData(i) == recruitedProfession then
+        if combo:getOptionData(i) == id then
             combo.selected = i
-            panel.recruitButton:forceClick()
-            assert(panel.feedback:getName() == getText("UI_NPCSquad_Recruited"))
+            if combo.onChange then combo.onChange(combo.target, combo) end
             return
         end
     end
-    error("Missing recruitment occupation " .. recruitedProfession)
+    error("Missing option " .. id)
+end
+
+local function addTrait(editor, id)
+    selectData(editor.available, id)
+    editor.addButton:forceClick()
+end
+
+local function findDefinition(list, id)
+    for i = 0, list:size() - 1 do
+        local definition = list:get(i)
+        if tostring(definition:getType()) == id then return definition end
+    end
+    error("Missing definition " .. id)
+end
+
+local function checkProfileInput(editor)
+    local profession = findDefinition(CharacterProfessionDefinition.getProfessions(), recruitedProfession)
+    assert(editor.chosen:size() == 1 and editor.chosen.items[1].item.granted)
+    assert(editor.chosen.items[1].item.item:getType() == profession:getGrantedTraits():get(0))
+    addTrait(editor, selectedTraits[1])
+    addTrait(editor, selectedTraits[1])
+    local trait = findDefinition(CharacterTraitDefinition.getTraits(), selectedTraits[1])
+    assert(editor.feedback:getName() == getText("UI_NPCSquad_DuplicateTrait", trait:getLabel()))
+    assert(#editor.traitIds == 1)
+    addTrait(editor, "base:conspicuous")
+    addTrait(editor, "base:inconspicuous")
+    local conflict = findDefinition(CharacterTraitDefinition.getTraits(), "base:inconspicuous")
+    assert(editor.feedback:getName() == getText("UI_NPCSquad_TraitConflict", conflict:getLabel(),
+        findDefinition(CharacterTraitDefinition.getTraits(), "base:conspicuous"):getLabel()))
+    assert(#editor.traitIds == 2)
+    editor.chosen.selected = 3
+    editor.removeButton:forceClick()
+    addTrait(editor, selectedTraits[2])
+    assert(#editor.traitIds == 2 and editor.yes:isEnabled())
+end
+
+local function checkBudgets(editor, vanilla)
+    local originalTraits = editor.traitIds
+    local extra = SandboxVars.CharacterFreePoints
+    local option = getSandboxOptions():getOptionByName("NegativeTraitsPenalty")
+    local previous = option:getValue()
+    local cases = {
+        { 0, 1, {}, -4 },
+        { 0, 1, { "base:conspicuous" }, 0 },
+        { 0, 1, { "base:conspicuous", "base:smoker" }, 3 },
+        { 4, 1, { "base:handy" }, -8 },
+        { 4, 1, {}, 0 },
+        { 4, 1, { "base:smoker" }, 3 },
+        { 4, 4, { "base:conspicuous", "base:smoker" }, 6 },
+    }
+    for i, case in ipairs(cases) do
+        SandboxVars.CharacterFreePoints = case[1]
+        option:setValue(case[2])
+        editor.traitIds = case[3]
+        local expected
+        if vanilla then
+            vanilla:resetBuild()
+            local profession = findDefinition(CharacterProfessionDefinition.getProfessions(), recruitedProfession)
+            vanilla:onSelectProf(profession)
+            for _, id in ipairs(case[3]) do
+                vanilla:addTrait(findDefinition(CharacterTraitDefinition.getTraits(), id))
+            end
+            expected = vanilla:PointToSpend()
+            assert(expected == case[4])
+            budgetSamples[i] = expected
+        else
+            expected = budgetSamples[i]
+        end
+        editor:refresh()
+        assert(editor.points:getName() == getText("UI_NPCSquad_TraitPoints", tostring(expected)))
+        assert(editor.yes:isEnabled() == (expected >= 0))
+        if expected < 0 then assert(editor.feedback:getName() == getText("UI_NPCSquad_PointsShort")) end
+    end
+    SandboxVars.CharacterFreePoints = extra
+    option:setValue(previous)
+    editor.traitIds = originalTraits
+    editor:refresh()
+end
+
+local function recruitFromPanel(checkInput)
+    local panel = assert(NPCSquad.panel)
+    panel.recruitButton:forceClick()
+    local editor = assert(panel.traitDialog)
+    if checkInput then
+        selectData(editor.professions, "base:unemployed")
+        addTrait(editor, "base:mechanics")
+    end
+    selectData(editor.professions, recruitedProfession)
+    if checkInput then
+        assert(#editor.traitIds == 0 and editor.feedback:getName() ==
+            getText("UI_NPCSquad_TraitsRemoved", findDefinition(CharacterTraitDefinition.getTraits(), "base:mechanics"):getLabel()))
+        checkBudgets(editor)
+        checkProfileInput(editor)
+        print("[A10] RECRUIT_EDITOR_PASS default/extra/penalty budget and invalid choices")
+    else
+        for _, id in ipairs(selectedTraits) do addTrait(editor, id) end
+    end
+    editor.yes:forceClick()
+    assert(panel.feedback:getName() == getText("UI_NPCSquad_Recruited"))
 end
 
 local function openEditor(screen)
@@ -70,13 +169,7 @@ end
 
 local function configure(row, name, job)
     row.name:setText(name)
-    for i = 1, row.profession:getOptionCount() do
-        if row.profession:getOptionData(i) == job then
-            row.profession.selected = i
-            return
-        end
-    end
-    error("Missing occupation " .. job)
+    selectData(row.profession, job)
 end
 
 local function createWorldFromMenu(screen, phase)
@@ -103,8 +196,17 @@ local function createWorldFromMenu(screen, phase)
     assert(screen.sandOptions:isVisible())
     screen.sandOptions.playButton:forceClick()
     SandboxVars.Zombies = 6
+    getSandboxOptions():getOptionByName("CharacterFreePoints"):setValue(20)
+    SandboxVars.CharacterFreePoints = 20
     assert(screen.charCreationProfession:isVisible())
-    screen.charCreationProfession.playButton:forceClick()
+    local vanilla = screen.charCreationProfession
+    if phase == "new-a" then
+        vanilla:onSelectProf(findDefinition(CharacterProfessionDefinition.getProfessions(), recruitedProfession))
+        for _, id in ipairs(selectedTraits) do
+            vanilla:addTrait(findDefinition(CharacterTraitDefinition.getTraits(), id))
+        end
+    end
+    vanilla.playButton:forceClick()
     local character = screen.charCreationMain
     assert(character:isVisible())
     local dialog = openEditor(character)
@@ -115,7 +217,27 @@ local function createWorldFromMenu(screen, phase)
         screen.charCreationProfession.playButton:forceClick()
         dialog = openEditor(character)
         assert(dialog.npcSquadRows[1].name:getText() == "")
-        configure(dialog.npcSquadRows[1], " Avery ", "base:doctor")
+        local row = dialog.npcSquadRows[1]
+        configure(row, " Avery ", "base:unemployed")
+        row.traitsButton:forceClick()
+        addTrait(assert(dialog.traitDialog), "base:mechanics")
+        dialog.traitDialog.yes:forceClick()
+        selectData(row.profession, recruitedProfession)
+        assert(#row.traitIds == 0 and row.status:getName():find(getText("UI_NPCSquad_TraitsRemoved",
+            findDefinition(CharacterTraitDefinition.getTraits(), "base:mechanics"):getLabel()), 1, true))
+        row.traitsButton:forceClick()
+        local editor = assert(dialog.traitDialog)
+        budgetSamples = {}
+        checkBudgets(editor, vanilla)
+        vanilla:resetBuild()
+        vanilla:onSelectProf(findDefinition(CharacterProfessionDefinition.getProfessions(), recruitedProfession))
+        for _, id in ipairs(selectedTraits) do
+            vanilla:addTrait(findDefinition(CharacterTraitDefinition.getTraits(), id))
+        end
+        checkProfileInput(editor)
+        editor.yes:forceClick()
+        assert(not dialog.traitDialog and row.traitIds[2] == selectedTraits[2])
+        print("[A10] OPENING_EDITOR_PASS default/extra/penalty budget and invalid choices")
         configure(dialog.npcSquadRows[2], "Casey", "base:carpenter")
     else
         assert(dialog.npcSquadRows[1].name:getText() == "" and dialog.npcSquadRows[2].name:getText() == "")
@@ -208,6 +330,58 @@ local function checkActor(record, name, job)
     return match
 end
 
+local function effects(actor)
+    local values = {
+        weight = math.floor(actor:getNutrition():getWeight() * 10 + 0.5),
+    }
+    local xp = actor:getXp()
+    for i = 0, PerkFactory.PerkList:size() - 1 do
+        local perk = PerkFactory.PerkList:get(i)
+        local id = perk:getId()
+        values["level:" .. id] = actor:getPerkLevel(perk)
+        values["boost:" .. id] = xp:getPerkBoost(perk)
+        values["xp:" .. id] = xp:getXP(perk)
+    end
+    local definitions = CharacterTraitDefinition.getTraits()
+    for i = 0, definitions:size() - 1 do
+        local trait = definitions:get(i):getType()
+        if actor:hasTrait(trait) then values["trait:" .. tostring(trait)] = true end
+    end
+    local recipes = actor:getKnownRecipes()
+    for i = 0, recipes:size() - 1 do
+        local id = "recipe:" .. recipes:get(i)
+        values[id] = (values[id] or 0) + 1
+    end
+    return values
+end
+
+local function compareEffects(expected, actor)
+    local actual = effects(actor)
+    for key, value in pairs(expected) do
+        assert(actual[key] == value, key .. " expected " .. tostring(value) .. " got " .. tostring(actual[key]))
+    end
+    for key in pairs(actual) do assert(expected[key] ~= nil, "Unexpected " .. key) end
+end
+
+local function writeProgress(values)
+    local file = getFileWriter(progressFile, true, false)
+    for key, value in pairs(values) do file:write(key .. "\t" .. tostring(value) .. "\n") end
+    file:close()
+end
+
+local function readProgress()
+    local file = assert(getFileReader(progressFile, false))
+    local values = {}
+    local line = file:readLine()
+    while line do
+        local key, value = line:match("^([^\t]+)\t(.+)$")
+        values[key] = value == "true" or assert(tonumber(value))
+        line = file:readLine()
+    end
+    file:close()
+    return values
+end
+
 local function checkNoActor(record)
     assert(record.state == "dead" and not NPCSquad.isCompanionLoaded(record.id))
     local square = assert(getCell():getGridSquare(math.floor(record.x), math.floor(record.y), record.z))
@@ -258,7 +432,7 @@ Events.OnTickEvenPaused.Add(function()
     assert(getWorld():getWorld() == (phase == "new-b" and other or primary))
 
     if phase == "new-a" then
-        local actorA = checkActor(a, "Avery", "base:doctor")
+        local actorA = checkActor(a, "Avery", recruitedProfession)
         local actorB = checkActor(b, "Casey", "base:carpenter")
         assert(actorA:getCurrentSquare() ~= actorB:getCurrentSquare())
         assert(actorA:DistToSquared(player) <= 4 and actorB:DistToSquared(player) <= 4)
@@ -266,7 +440,25 @@ Events.OnTickEvenPaused.Add(function()
         assert(not recruit and store.nextCompanionId == 3)
         checkRoster(a, b)
         log("OPENING_PASS " .. getWorld():getWorld())
-        recruitFromPanel()
+        assert(a.traitIds[1] == selectedTraits[1] and a.traitIds[2] == selectedTraits[2])
+        assert(player:getPerkLevel(Perks.Mechanics) == 4 and player:getKnownRecipes():contains("Advanced Mechanics"))
+        compareEffects(effects(player), actorA)
+        local invalid, reason = NPCSquad.recruitNearby(player, recruitedProfession, { selectedTraits[1], selectedTraits[1] })
+        assert(not invalid and reason == "duplicate_trait" and store.nextCompanionId == 3 and not store.companions[third])
+        local profile = require "NPCSquadProfile"
+        local initialize = profile.initialize
+        local rejectedActor
+        profile.initialize = function(actor)
+            rejectedActor = actor
+            return false
+        end
+        local failed, failure = NPCSquad.recruitNearby(player, recruitedProfession, selectedTraits)
+        profile.initialize = initialize
+        assert(not failed and failure == "spawn_failed" and rejectedActor and store.nextCompanionId == 3)
+        assert(not store.companions[third] and not getCell():getObjectList():contains(rejectedActor)
+            and not getCell():getAddList():contains(rejectedActor))
+        print("[A10] REJECTED_INITIALIZATION_PASS roster and ID intact")
+        recruitFromPanel(true)
         recruit = assert(store.companions[third])
         assert(store.nextCompanionId == 4 and recruit.order == "stay")
         checkRoster(a, b, recruit)
@@ -277,7 +469,18 @@ Events.OnTickEvenPaused.Add(function()
     elseif phase == "mixed-roster" then
         local actor = checkActor(recruit, recruitedName(), recruitedProfession)
         assert(actor:DistToSquared(player) <= 4)
-        assert(actor:getCurrentSquare() ~= checkActor(a, "Avery", "base:doctor"):getCurrentSquare())
+        assert(recruit.traitIds[1] == selectedTraits[1] and recruit.traitIds[2] == selectedTraits[2])
+        compareEffects(effects(player), actor)
+        print("[A09] VANILLA_EFFECTS_PASS start and recruit, perks/XP/boosts/granted/selected traits/recipes/weight")
+        actor:setPerkLevelDebug(Perks.Mechanics, 5)
+        actor:getXp():setXPToLevel(Perks.Mechanics, 5)
+        actor:getXp():AddXP(Perks.Mechanics, 17, false, false, false, false)
+        actor:getKnownRecipes():remove("Advanced Mechanics")
+        local progress = effects(actor)
+        assert(progress["level:Mechanics"] == 5 and not progress["recipe:Advanced Mechanics"])
+        assert(actor:getXp():getXP(Perks.Mechanics) > Perks.Mechanics:getTotalXpForLevel(5))
+        writeProgress(progress)
+        assert(actor:getCurrentSquare() ~= checkActor(a, "Avery", recruitedProfession):getCurrentSquare())
         assert(actor:getCurrentSquare() ~= checkActor(b, "Casey", "base:carpenter"):getCurrentSquare())
         print("[T06] MIXED_ROSTER_PASS opening=" .. first .. "," .. second .. " recruit=" .. third)
         leave("new-b")
@@ -288,15 +491,17 @@ Events.OnTickEvenPaused.Add(function()
         log("WORLD_B_PASS " .. getWorld():getWorld())
         leave("reopen-a")
     elseif phase == "reopen-a" then
-        checkActor(a, "Avery", "base:doctor")
+        checkActor(a, "Avery", recruitedProfession)
         checkActor(b, "Casey", "base:carpenter")
-        checkActor(recruit, recruitedName(), recruitedProfession)
+        compareEffects(readProgress(), checkActor(recruit, recruitedName(), recruitedProfession))
+        assert(recruit.traitIds[1] == selectedTraits[1] and recruit.traitIds[2] == selectedTraits[2])
+        print("[A10] SAVE_RELOAD_EFFECTS_PASS exact progressed XP and removed recipe")
         assert(store.nextCompanionId == 4)
         checkRoster(a, b, recruit)
         print("[T06] MIXED_RESTORE_PASS opening=" .. first .. "," .. second .. " recruit=" .. third)
         log("A02_PASS saved IDs restored")
         log("A06_PASS both left panels showed their own roster and the original roster was restored")
-        kill(checkActor(a, "Avery", "base:doctor"))
+        kill(checkActor(a, "Avery", recruitedProfession))
         local unloaded = checkActor(b, "Casey", "base:carpenter")
         follow(unloaded, player)
         assert(b.order == "follow")
@@ -355,7 +560,10 @@ Events.OnTickEvenPaused.Add(function()
             travel, ticks = "return", 0
         else
             assert(b.state == "dead" and recruit.order == "stay")
-            kill(checkActor(recruit, recruitedName(), recruitedProfession))
+            local actor = checkActor(recruit, recruitedName(), recruitedProfession)
+            compareEffects(readProgress(), actor)
+            print("[A10] CHUNK_RECOVERY_EFFECTS_PASS")
+            kill(actor)
             log("CHUNK_RETURN_PASS")
             phase, ticks = "last-death", 0
         end

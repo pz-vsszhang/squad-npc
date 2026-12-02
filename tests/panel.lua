@@ -25,11 +25,15 @@ local function checkRow(record, status, order)
 end
 
 local function chooseOccupation(id)
-    local combo = panel.professions
+    panel.recruitButton:forceClick()
+    local editor = assert(panel.traitDialog)
+    local combo = editor.professions
+    assert(combo:getOptionCount() == CharacterProfessionDefinition.getProfessions():size())
     for i = 1, combo:getOptionCount() do
         if combo:getOptionData(i) == id then
             combo.selected = i
-            return
+            editor:changeProfession(combo)
+            return editor
         end
     end
     error("Unknown test occupation " .. id)
@@ -60,15 +64,15 @@ Events.OnTick.Add(function()
     if ticks == 60 then
         assert(panel and panel:isVisible() and panel:getX() < getCore():getScreenWidth() / 2)
         assert(panel.roster:size() == 0 and panel.empty:isVisible() and panel.recruitButton:isEnabled())
-        assert(panel.professions:getOptionCount() == CharacterProfessionDefinition.getProfessions():size())
-        assert(NPCSquad.prepareOpening({ {name = "Avery", professionId = "base:carpenter"} }))
+        chooseOccupation("base:carpenter").yes:forceClick()
+        assert(records[first] and data.squad.state == "active")
+        log("EMPTY_START_RECRUIT_PASS")
     elseif ticks == 120 then
         assert(panel.roster:size() == 1 and not panel.empty:isVisible())
         checkRow(records[first], "UI_NPCSquad_Alive", "ContextMenu_NPCSquad_Stay")
-        log("OPENING_ROW_PASS")
+        log("FIRST_ROW_PASS")
 
-        chooseOccupation("base:doctor")
-        panel.recruitButton:forceClick()
+        chooseOccupation("base:doctor").yes:forceClick()
         recruited = assert(records[second])
         assert(recruited.professionId == "base:doctor" and data.nextCompanionId == 3)
         assert(panel.roster:size() == 2 and row(second).item == recruited)
@@ -90,14 +94,13 @@ Events.OnTick.Add(function()
                 table.insert(tiles, objects)
             end
         end
-        panel.recruitButton:forceClick()
+        chooseOccupation("base:doctor").yes:forceClick()
         for _, objects in ipairs(tiles) do objects:remove(player) end
         assert(panel.feedback:getName() == getText("UI_NPCSquad_NoSquare"))
         assert(not records[third] and data.nextCompanionId == 3 and panel.roster:size() == 2)
         log("BLOCKED_PASS count=2 nextId=3")
 
-        chooseOccupation("base:fisherman")
-        panel.recruitButton:forceClick()
+        chooseOccupation("base:fisherman").yes:forceClick()
         assert(records[third] and records[third].professionId == "base:fisherman")
         assert(panel.roster:size() == 3 and data.nextCompanionId == 4)
         log("RETRY_PASS id=" .. third)
@@ -137,5 +140,6 @@ debugScenarios.NPCSquadT05 = {
         getWorld():setGameMode(GameMode.SANDBOX)
         ActiveMods.getById("currentGame"):copyFrom(ActiveMods.getById("default"))
         SandboxVars.Zombies = 6
+        SandboxVars.CharacterFreePoints = 20
     end,
 }

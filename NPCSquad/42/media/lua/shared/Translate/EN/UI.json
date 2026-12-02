@@ -4,7 +4,7 @@
     "UI_NPCSquad_CompanionName": "Companion %1 name",
     "UI_NPCSquad_Panel": "Companions",
     "UI_NPCSquad_Empty": "No companions yet",
-    "UI_NPCSquad_Recruit": "Recruit selected occupation",
+    "UI_NPCSquad_Recruit": "Recruit companion",
     "UI_NPCSquad_Recruited": "Companion joined the squad.",
     "UI_NPCSquad_NoSquare": "No open tile nearby. Move and retry.",
     "UI_NPCSquad_InvalidProfession": "Select an available occupation.",
@@ -12,5 +12,16 @@
     "UI_NPCSquad_Alive": "Alive",
     "UI_NPCSquad_Unloaded": "Alive (unloaded)",
     "UI_NPCSquad_Dead": "Dead",
-    "UI_NPCSquad_UnknownProfession": "Unknown occupation"
+    "UI_NPCSquad_UnknownProfession": "Unknown occupation",
+    "UI_NPCSquad_EditTraits": "Traits",
+    "UI_NPCSquad_AddTrait": "Add trait",
+    "UI_NPCSquad_RemoveTrait": "Remove trait",
+    "UI_NPCSquad_GrantedTrait": "%1 (granted)",
+    "UI_NPCSquad_GrantedTraitLocked": "This trait is granted automatically.",
+    "UI_NPCSquad_TraitPoints": "Points remaining %1",
+    "UI_NPCSquad_PointsShort": "Choose traits that bring the balance to zero or higher.",
+    "UI_NPCSquad_InvalidTrait": "That trait cannot be selected.",
+    "UI_NPCSquad_DuplicateTrait": "%1 is already selected or granted.",
+    "UI_NPCSquad_TraitConflict": "%1 conflicts with %2.",
+    "UI_NPCSquad_TraitsRemoved": "Removed for this occupation: %1"
 }

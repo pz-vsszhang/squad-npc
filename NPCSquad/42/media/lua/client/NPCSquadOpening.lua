@@ -1,9 +1,9 @@
 require "NPCSquad"
 require "OptionScreens/CharacterCreationMain"
-require "ISUI/ISComboBox"
-require "ISUI/ISModalDialog"
 require "ISUI/ISTextEntryBox"
 
+local Profile = require "NPCSquadProfile"
+local Editor = require "NPCSquadTraitEditor"
 local opening
 
 local function isNewSoloWorld()
@@ -15,6 +15,22 @@ local function openCompanions(screen)
     if not isNewSoloWorld() or screen.npcSquadDialog then return end
 
     local rows = {}
+    local function refresh(dialog)
+        local valid = true
+        for _, row in ipairs(rows) do
+            local name = row.name:getText():match("^%s*(.-)%s*$")
+            local professionId = row.profession:getOptionData(row.profession.selected)
+            local profile, reason = Profile.resolve(professionId, row.traitIds)
+            if profile and profile.points < 0 then reason = "points_short" end
+            if name ~= "" and reason then valid = false end
+            row.status:setName(row.message or (profile
+                and getText("UI_NPCSquad_TraitPoints", tostring(profile.points))
+                    .. (reason and "  ·  " .. Editor.message(reason) or "")
+                or Editor.message(reason)))
+        end
+        dialog.yes:setEnable(valid)
+    end
+
     local function close(_, button)
         screen.npcSquadDialog = nil
         if button.internal ~= "YES" then return end
@@ -22,16 +38,18 @@ local function openCompanions(screen)
         for i, row in ipairs(rows) do
             local name = row.name:getText():match("^%s*(.-)%s*$")
             local professionId = row.profession:getOptionData(row.profession.selected)
-            if name ~= "" and professionId then
-                profiles[i] = { name = name, professionId = professionId }
+            if name ~= "" then
+                local profile = Profile.resolve(professionId, row.traitIds)
+                if not profile or profile.points < 0 then return end
+                profiles[i] = { name = name, professionId = professionId, traitIds = profile.traitIds }
             end
         end
         screen.npcSquadProfiles = profiles
     end
 
-    local width = 400
+    local width = 520
     local rowHeight = getTextManager():getFontHeight(UIFont.Small) + 10
-    local height = 68 + rowHeight * 4
+    local height = 96 + rowHeight * 4
     local dialog = ISModalDialog:new((getCore():getScreenWidth() - width) / 2,
         (getCore():getScreenHeight() - height) / 2, width, height,
         getText("UI_NPCSquad_OpeningHint"), true, screen, close)
@@ -39,29 +57,48 @@ local function openCompanions(screen)
     dialog.yes:setTitle(getText("UI_Ok"))
     dialog.no:setTitle(getText("UI_Cancel"))
 
-    local professions = CharacterProfessionDefinition.getProfessions()
     for i = 1, 2 do
         local profile = screen.npcSquadProfiles and screen.npcSquadProfiles[i]
-        local y = 44 + (i - 1) * (rowHeight + 10)
+        local y = 44 + (i - 1) * (rowHeight * 2 + 4)
         local name = ISTextEntryBox:new(profile and profile.name or "", 12, y, 170, rowHeight)
+        name.onTextChangeFunction = function() refresh(dialog) end
         name:initialise()
         name:setPlaceholderText(getText("UI_NPCSquad_CompanionName", i))
         dialog:addChild(name)
         name:setMaxTextLength(40)
 
-        local profession = ISComboBox:new(194, y, dialog:getWidth() - 206, rowHeight)
-        profession:initialise()
-        for j = 0, professions:size() - 1 do
-            local definition = professions:get(j)
-            local kind = definition:getType()
-            local id = tostring(kind)
-            profession:addOptionWithData(definition:getUIName(), id)
-            if (profile and profile.professionId == id) or (not profile and kind == CharacterProfession.UNEMPLOYED) then
-                profession.selected = j + 1
-            end
-        end
+        local profession = Editor.professionCombo(194, y, width - 320, rowHeight, profile and profile.professionId)
         dialog:addChild(profession)
-        rows[i] = { name = name, profession = profession }
+        local status = ISLabel:new(12, y + rowHeight, rowHeight, "", 1, 0.75, 0.5, 1, UIFont.Small, true)
+        dialog:addChild(status)
+        local row = { name = name, profession = profession, status = status, traitIds = profile and profile.traitIds or {} }
+        rows[i] = row
+        profession:setOnChange(row, function(draft, combo)
+            local message
+            draft.traitIds, message = Editor.recheck(combo:getOptionData(combo.selected), draft.traitIds)
+            draft.message = message ~= "" and message or nil
+            refresh(dialog)
+        end)
+
+        row.traitsButton = ISButton:new(width - 114, y, 102, rowHeight, getText("UI_NPCSquad_EditTraits"), row, function(draft)
+            local professionId = draft.profession:getOptionData(draft.profession.selected)
+            dialog.traitDialog = Editor.open(professionId, draft.traitIds, false, function(setup)
+                dialog.traitDialog = nil
+                if setup then
+                    draft.traitIds, draft.message = setup.traitIds, nil
+                end
+                dialog:setVisible(true)
+                dialog:setCapture(true)
+                refresh(dialog)
+            end)
+            if dialog.traitDialog then
+                dialog:setCapture(false)
+                dialog:setVisible(false)
+                dialog.traitDialog:setCapture(true)
+            end
+        end)
+        row.traitsButton:initialise()
+        dialog:addChild(row.traitsButton)
     end
 
     dialog.npcSquadRows = rows
@@ -69,6 +106,7 @@ local function openCompanions(screen)
     dialog:addToUIManager()
     dialog:setAlwaysOnTop(true)
     dialog:setCapture(true)
+    refresh(dialog)
 end
 
 local create = CharacterCreationMain.create
@@ -92,6 +130,7 @@ function CharacterCreationMain:setVisible(visible, joypadData)
     if not visible then
         self.npcSquadProfiles = nil
         if self.npcSquadDialog then
+            if self.npcSquadDialog.traitDialog then self.npcSquadDialog.traitDialog:destroy() end
             self.npcSquadDialog:destroy()
             self.npcSquadDialog = nil
         end

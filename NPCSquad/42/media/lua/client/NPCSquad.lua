@@ -31,7 +31,7 @@ end
 
 local function registerCompanion(id, profile, x, y, z)
     local companion = {
-        id = id, name = profile.name, professionId = profile.professionId,
+        id = id, name = profile.name, professionId = profile.professionId, traitIds = profile.traitIds,
         state = "alive", order = "stay", x = x, y = y, z = z,
     }
     worldData.companions[id] = companion
@@ -113,7 +113,8 @@ function NPCSquad.prepareOpening(profiles)
     for index, profile in pairs(profiles) do
         if type(index) ~= "number" or index < 1 or index > count or index % 1 ~= 0
             or type(profile) ~= "table" or type(profile.name) ~= "string" or profile.name == ""
-            or type(profile.professionId) ~= "string" or profile.professionId == "" then
+            or type(profile.professionId) ~= "string" or profile.professionId == ""
+            or (profile.traitIds ~= nil and type(profile.traitIds) ~= "table") then
             return nil, "invalid_profiles"
         end
         profileCount = profileCount + 1
@@ -124,7 +125,12 @@ function NPCSquad.prepareOpening(profiles)
 
     for _, profile in ipairs(profiles) do
         local id, nextId = availableCompanionId()
-        squad.openingPending[id] = { name = profile.name, professionId = profile.professionId }
+        local traitIds
+        if profile.traitIds then
+            traitIds = {}
+            for index, trait in pairs(profile.traitIds) do traitIds[index] = trait end
+        end
+        squad.openingPending[id] = { name = profile.name, professionId = profile.professionId, traitIds = traitIds }
         worldData.nextCompanionId = nextId
     end
     return squad.openingPending
@@ -164,13 +170,14 @@ function NPCSquad.canCommand(player)
 end
 
 -- Spawning is synchronous. A failure leaves the roster, state and next ID intact.
-function NPCSquad.recruitCompanion(player, professionId, spawn)
+function NPCSquad.recruitCompanion(player, professionId, spawn, traitIds)
     if not NPCSquad.canRecruit(player) then return nil, "unavailable" end
     local id, nextId = availableCompanionId()
-    local name, x, y, z = spawn(id)
+    local name, x, y, z, snapshot = spawn(id)
     if not name then return nil, "spawn_failed" end
 
-    local companion = registerCompanion(id, { name = name, professionId = professionId }, x, y, z)
+    local companion = registerCompanion(id, { name = name, professionId = professionId, traitIds = traitIds }, x, y, z)
+    companion.snapshot = snapshot
     worldData.nextCompanionId = nextId
     return companion
 end

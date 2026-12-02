@@ -4,7 +4,7 @@
     "UI_NPCSquad_CompanionName": "同伴 %1 的姓名",
     "UI_NPCSquad_Panel": "同伴",
     "UI_NPCSquad_Empty": "暂无同伴",
-    "UI_NPCSquad_Recruit": "招募所选职业",
+    "UI_NPCSquad_Recruit": "招募同伴",
     "UI_NPCSquad_Recruited": "同伴已加入队伍。",
     "UI_NPCSquad_NoSquare": "附近没有空位，移动后可重试。",
     "UI_NPCSquad_InvalidProfession": "请选择有效的职业。",
@@ -12,5 +12,16 @@
     "UI_NPCSquad_Alive": "存活",
     "UI_NPCSquad_Unloaded": "存活（未加载）",
     "UI_NPCSquad_Dead": "已死亡",
-    "UI_NPCSquad_UnknownProfession": "职业未知"
+    "UI_NPCSquad_UnknownProfession": "职业未知",
+    "UI_NPCSquad_EditTraits": "设置特质",
+    "UI_NPCSquad_AddTrait": "添加特质",
+    "UI_NPCSquad_RemoveTrait": "移除特质",
+    "UI_NPCSquad_GrantedTrait": "%1（自动获得）",
+    "UI_NPCSquad_GrantedTraitLocked": "这个特质会自动获得。",
+    "UI_NPCSquad_TraitPoints": "剩余点数 %1",
+    "UI_NPCSquad_PointsShort": "请调整特质，使剩余点数达到 0 或以上。",
+    "UI_NPCSquad_InvalidTrait": "无法选择这个特质。",
+    "UI_NPCSquad_DuplicateTrait": "已选中或自动获得「%1」。",
+    "UI_NPCSquad_TraitConflict": "「%1」与「%2」互斥。",
+    "UI_NPCSquad_TraitsRemoved": "更换职业后已移除「%1」。"
 }
