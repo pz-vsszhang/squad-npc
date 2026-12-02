@@ -44,6 +44,13 @@ local function clearWorldData()
     newWorld = false
 end
 
+local function disband(data)
+    data.companions = {}
+    data.squad.state = "disbanded"
+    data.squad.openingPending = {}
+    data.squad.openingApplied = true
+end
+
 local function initializeWorldData(isNewGame)
     if isClient() or isServer() then
         clearWorldData()
@@ -61,18 +68,25 @@ local function initializeWorldData(isNewGame)
             data.squad.state = "disbanded"
         end
         data.nextCompanionId = 1
-        data.schemaVersion = 2
-    elseif version ~= 2 then
+        for id in pairs(data.companions) do
+            local serial = type(id) == "string" and tonumber(id:match("^companion%-(%d+)$"))
+            if serial and serial >= data.nextCompanionId then data.nextCompanionId = serial + 1 end
+        end
+    elseif version ~= 2 and version ~= 3 then
         clearWorldData()
         print("[NPC Squad] Unsupported world data schema " .. tostring(version))
         return
     end
 
+    if version ~= 3 then
+        if data.squad.state == "disbanded" then disband(data) end
+        data.schemaVersion = 3
+    end
     if worldData ~= data then
         newWorld = isNewGame == true
     end
     worldData = data
-    print("[NPC Squad] World data ready (schema 2)")
+    print("[NPC Squad] World data ready (schema 3)")
 end
 
 -- Supply a nonempty array of profiles on the first call. Later calls can read the pending roster.
@@ -173,7 +187,7 @@ function NPCSquad.confirmDeath(id)
     if companion.state == "alive" then
         companion.state = "dead"
         if not hasLivingCompanion(worldData.companions) then
-            worldData.squad.state = "disbanded"
+            disband(worldData)
         end
     end
     return companion.state == "dead"

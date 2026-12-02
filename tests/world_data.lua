@@ -56,12 +56,12 @@ end
 
 store.save("legacy", { schemaVersion = 1, companions = {} })
 local legacy = enter("legacy", false)
-assert(legacy.schemaVersion == 2 and empty(legacy.companions))
+assert(legacy.schemaVersion == 3 and empty(legacy.companions))
 assert(not legacy.squad.openingApplied and legacy.squad.state == nil)
 onWorldInit(false)
 refused("not_new_world", NPCSquad.prepareOpening())
 store.save("legacy", legacy)
-assert(enter("legacy", false).schemaVersion == 2)
+assert(enter("legacy", false).schemaVersion == 3)
 
 store.save("legacy-members", {
     schemaVersion = 1,
@@ -113,12 +113,12 @@ assert(NPCSquad.confirmDeath(first) and reopened.squad.state == "active")
 player = { isDead = function() return false end }
 assert(NPCSquad.canCommand(player) and not NPCSquad.canCommand(initialPlayer))
 assert(NPCSquad.confirmDeath(second) and reopened.squad.state == "disbanded")
-assert(NPCSquad.confirmDeath(second) and not NPCSquad.canCommand(player))
-assert(NPCSquad.confirmOpeningSpawn(second).state == "dead")
+assert(not NPCSquad.confirmDeath(second) and not NPCSquad.canCommand(player))
+refused("opening_not_pending", NPCSquad.confirmOpeningSpawn(second))
 store.save("world-a", reopened)
 
 local dissolved = enter("world-a", false)
-assert(dissolved.squad.state == "disbanded" and dissolved.companions[first].state == "dead")
+assert(dissolved.squad.state == "disbanded" and empty(dissolved.companions))
 refused("spawn_failed", NPCSquad.recruitCompanion(player, "base:doctor", function(id)
     assert(id == "companion-3")
 end))
@@ -129,7 +129,7 @@ local recruit = assert(NPCSquad.recruitCompanion(player, "base:doctor", function
 end))
 assert(dissolved.squad.state == "active" and dissolved.nextCompanionId == 4)
 assert(recruit.name == "Riley" and recruit.professionId == "base:doctor" and recruit.order == "stay")
-assert(dissolved.companions[first].state == "dead" and dissolved.companions[second].state == "dead")
+assert(not dissolved.companions[first] and not dissolved.companions[second])
 store.save("world-a", dissolved)
 assert(enter("world-a", false).companions[recruit.id].name == "Riley")
 
@@ -143,6 +143,33 @@ assert(NPCSquad.recruitCompanion(player, "base:doctor", function(id)
 end))
 assert(legacyIds.companions[first].name == "Preserved" and legacyIds.nextCompanionId == 3)
 
+local legacyRoster = { [first] = { state = "dead" }, [second] = { state = "alive", order = "follow" } }
+store.save("v2-active", {
+    schemaVersion = 2, companions = legacyRoster, nextCompanionId = 7,
+    squad = { state = "active", openingApplied = true, openingPending = {} },
+})
+local v2Active = enter("v2-active", false)
+assert(v2Active.schemaVersion == 3 and v2Active.squad.state == "active" and v2Active.nextCompanionId == 7)
+assert(v2Active.companions[first].state == "dead" and v2Active.companions[second].order == "follow")
+
+store.save("v2-disbanded", {
+    schemaVersion = 2, companions = { [first] = { state = "dead" } }, nextCompanionId = 8,
+    squad = { state = "disbanded", openingPending = { ["companion-7"] = profiles[1] } },
+})
+local v2Disbanded = enter("v2-disbanded", false)
+assert(v2Disbanded.schemaVersion == 3 and v2Disbanded.squad.state == "disbanded" and v2Disbanded.nextCompanionId == 8)
+assert(empty(v2Disbanded.companions) and empty(v2Disbanded.squad.openingPending))
+onWorldInit(false)
+assert(NPCSquad.getCompanions() == v2Disbanded.companions and v2Disbanded.squad.openingApplied)
+
+local emptyStart = enter("empty-start", true)
+assert(empty(emptyStart.companions) and NPCSquad.canRecruit(player))
+assert(NPCSquad.recruitCompanion(player, "base:doctor", function(id)
+    assert(id == first)
+    return "First recruit", 4.5, 6, 0
+end))
+assert(emptyStart.squad.state == "active" and NPCSquad.canCommand(player))
+
 local independent = enter("world-b", false)
 assert(independent.squad.state == "active" and independent.companions[first].name == "River")
 assert(independent.companions[second] == nil and NPCSquad.canCommand(player))
@@ -152,10 +179,10 @@ multiplayer = true
 onWorldInit(true)
 refused("world_unavailable", NPCSquad.prepareOpening(profiles))
 multiplayer = false
-store.save("future-schema", { schemaVersion = 3, marker = "preserve" })
+store.save("future-schema", { schemaVersion = 4, marker = "preserve" })
 local future = enter("future-schema", true)
 refused("world_unavailable", NPCSquad.prepareOpening(profiles))
-assert(future.schemaVersion == 3 and future.marker == "preserve")
+assert(future.schemaVersion == 4 and future.marker == "preserve")
 
-print("PASS: schema 1 migration, opening retries, successor, death archive, recruitment, world isolation")
+print("PASS: legacy migration, opening retries, succession, disbanding, recruitment, world isolation")
 return true

@@ -159,6 +159,20 @@ local function stop(binding)
     binding.action = nil
 end
 
+local function onPlayerDeath(player)
+    if player ~= getSpecificPlayer(0) or not syncWorld() then return end
+    for id, record in pairs(companions) do
+        if record.state == "alive" and record.order == "follow" then
+            record.order = "stay"
+            local binding = bindings[id]
+            if binding then
+                binding.target = nil
+                stop(binding)
+            end
+        end
+    end
+end
+
 local function follow(binding, player)
     local actor = binding.actor
     local destination = player:getCurrentSquare()
@@ -201,6 +215,10 @@ local function update()
                 NPCSquad.confirmDeath(id)
                 stop(binding)
                 bindings[id] = nil
+                if NPCSquad.getCompanions() ~= companions then
+                    syncWorld()
+                    return
+                end
             elseif not cell:getObjectList():contains(actor) then
                 if not cell:getAddList():contains(actor) then
                     stop(binding)
@@ -289,4 +307,5 @@ function ISWorldMenuElements.NPCSquad()
 end
 
 Events.OnTick.Add(update)
+Events.OnPlayerDeath.Add(onPlayerDeath)
 Events.OnMainMenuEnter.Add(syncWorld)
