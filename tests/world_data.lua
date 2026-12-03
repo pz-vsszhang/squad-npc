@@ -69,7 +69,7 @@ store.save("legacy-members", {
 })
 local migrated = enter("legacy-members", false)
 assert(migrated.squad.state == "active" and migrated.squad.openingApplied)
-assert(migrated.companions.original.order == "follow" and migrated.companions.original.x == 5)
+assert(migrated.companions.original.order == "stay" and migrated.companions.original.x == 5)
 
 local profiles = {
     { name = "Avery", professionId = "base:doctor" },
@@ -150,7 +150,7 @@ store.save("v2-active", {
 })
 local v2Active = enter("v2-active", false)
 assert(v2Active.schemaVersion == 3 and v2Active.squad.state == "active" and v2Active.nextCompanionId == 7)
-assert(v2Active.companions[first].state == "dead" and v2Active.companions[second].order == "follow")
+assert(v2Active.companions[first].state == "dead" and v2Active.companions[second].order == "stay")
 
 store.save("v2-disbanded", {
     schemaVersion = 2, companions = { [first] = { state = "dead" } }, nextCompanionId = 8,
@@ -183,6 +183,16 @@ store.save("future-schema", { schemaVersion = 4, marker = "preserve" })
 local future = enter("future-schema", true)
 refused("world_unavailable", NPCSquad.prepareOpening(profiles))
 assert(future.schemaVersion == 4 and future.marker == "preserve")
+
+-- Repeated initialization in a live session must not clear follow. Reopening the save must.
+local live = enter("world-a", false)
+live.companions[recruit.id].order = "follow"
+onWorldInit(false)
+assert(live.companions[recruit.id].order == "follow")
+store.save("world-a", live)
+local reloaded = enter("world-a", false)
+assert(reloaded.companions[recruit.id].order == "stay")
+assert(reloaded.companions[recruit.id].name == recruit.name)
 
 print("PASS: legacy migration, opening retries, succession, disbanding, recruitment, world isolation")
 return true

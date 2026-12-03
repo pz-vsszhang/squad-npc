@@ -7,6 +7,8 @@ local Profile = require "NPCSquadProfile"
 local Snapshot = require "NPCSquadSnapshot"
 local companions
 local bindings = {}
+local openingRetryAt = {}
+local openingRetryTicks = 60
 local tick = 0
 
 local function syncWorld()
@@ -14,6 +16,7 @@ local function syncWorld()
     if records ~= companions then
         companions = records
         bindings = {}
+        openingRetryAt = {}
     end
     return records
 end
@@ -90,13 +93,19 @@ function NPCSquad.spawnOpeningCompanion(id, square)
     if bindings[id] and bindings[id].actor then return bindings[id].actor end
     local pending = NPCSquad.prepareOpening()
     local profile = pending and pending[id]
-    if not profile or not isSpawnSquareFree(square) then return nil end
+    if not profile then return nil, "not_pending" end
 
-    local setup = Profile.resolve(profile.professionId, profile.traitIds or {})
+    local setup, reason = Profile.resolve(profile.professionId, profile.traitIds or {})
     -- Opening requests already pending in older saves used the original budget.
-    if not setup or (profile.traitIds and setup.points < 0) then return nil end
+    if not setup or (profile.traitIds and setup.points < 0) then
+        if NPCSquad.rejectOpeningSpawn(id) then
+            print("[NPC Squad] Skipped opening companion " .. id .. " (" .. (reason or "points_short") .. ")")
+        end
+        return nil, "invalid_profile"
+    end
+    if not isSpawnSquareFree(square) then return nil, "no_square" end
     local actor, _, snapshot = spawnActor(id, profile.name, setup.profession, square, setup)
-    if not actor then return nil end
+    if not actor then return nil, "spawn_failed" end
     local record = NPCSquad.confirmOpeningSpawn(id, actor:getX(), actor:getY(), actor:getZ())
     record.snapshot = snapshot
     bindings[id] = { actor = actor }
@@ -108,10 +117,20 @@ local function spawnPending(player)
     local pending = NPCSquad.prepareOpening()
     if not pending then return end
 
-    -- ponytail: try one adjacent spawn per update; retry as the player moves.
-    for id in pairs(pending) do
-        NPCSquad.spawnOpeningCompanion(id, findSpawnSquare(player))
-        return
+    local ids = {}
+    for id in pairs(pending) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        if tick >= (openingRetryAt[id] or 0) then
+            local actor, reason = NPCSquad.spawnOpeningCompanion(id, findSpawnSquare(player))
+            if actor or reason == "invalid_profile" or reason == "not_pending" then
+                openingRetryAt[id] = nil
+            else
+                openingRetryAt[id] = tick + openingRetryTicks
+            end
+            -- Keep at most one actual spawn attempt per update. Invalid profiles do not block it.
+            if actor or reason == "spawn_failed" then return end
+        end
     end
 end
 

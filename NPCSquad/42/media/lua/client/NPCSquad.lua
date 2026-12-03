@@ -84,6 +84,12 @@ local function initializeWorldData(isNewGame)
     end
     if worldData ~= data then
         newWorld = isNewGame == true
+        -- A follow target belongs to the previous session; no live binding survives a reload.
+        for _, companion in pairs(data.companions) do
+            if companion.state == "alive" and companion.order == "follow" then
+                companion.order = "stay"
+            end
+        end
     end
     worldData = data
     print("[NPC Squad] World data ready (schema 3)")
@@ -136,6 +142,18 @@ function NPCSquad.prepareOpening(profiles)
     return squad.openingPending
 end
 
+local function finishOpening(squad, id)
+    squad.openingPending[id] = nil
+    squad.openingApplied = not hasEntries(squad.openingPending)
+end
+
+function NPCSquad.rejectOpeningSpawn(id)
+    local squad = worldData and worldData.squad
+    if not squad or not squad.openingPending[id] then return false end
+    finishOpening(squad, id)
+    return true
+end
+
 -- Confirm only after the entity has spawned. A retry leaves an existing record intact.
 function NPCSquad.confirmOpeningSpawn(id, x, y, z)
     if not worldData then
@@ -156,8 +174,7 @@ function NPCSquad.confirmOpeningSpawn(id, x, y, z)
     end
 
     local companion = registerCompanion(id, profile, x, y, z)
-    squad.openingPending[id] = nil
-    squad.openingApplied = not hasEntries(squad.openingPending)
+    finishOpening(squad, id)
     return companion
 end
 
