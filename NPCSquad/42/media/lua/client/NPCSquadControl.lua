@@ -304,6 +304,21 @@ local function getCommandable(actor, player)
     end
 end
 
+function NPCSquad.getInventoryTarget(id, player)
+    if not syncWorld() then return end
+    local binding = bindings[id]
+    local actor = binding and binding.actor
+    local record = getCommandable(actor, player)
+    if not record then return end
+
+    local origin = player:getCurrentSquare()
+    local square = getLoadedSquare(actor, getCell())
+    if not origin or not square or origin:getZ() ~= square:getZ() then return end
+    if math.abs(player:getX() - actor:getX()) > 1.6 or math.abs(player:getY() - actor:getY()) > 1.6 then return end
+    if square ~= origin and not origin:canReachTo(square) then return end
+    return actor, record
+end
+
 local function issueOrder(actor, player, order)
     local record, binding = getCommandable(actor, player)
     if not record then return end
@@ -351,6 +366,10 @@ function ISWorldMenuElements.NPCSquad()
         if not getCommandable(actor, data.player) then return end
         data.context:addOption(getText("ContextMenu_NPCSquad_Stay"), actor, issueOrder, data.player, "stay")
         data.context:addOption(getText("ContextMenu_NPCSquad_Follow"), actor, issueOrder, data.player, "follow")
+        local id = companionId(actor)
+        if NPCSquad.getInventoryTarget(id, data.player) then
+            data.context:addOption(getText("ContextMenu_NPCSquad_ViewInventory"), id, NPCSquad.openInventory, data.player)
+        end
     end
     return menu
 end

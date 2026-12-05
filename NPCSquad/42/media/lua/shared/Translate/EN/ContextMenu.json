@@ -1,4 +1,20 @@
 {
     "ContextMenu_NPCSquad_Stay": "Stay here",
-    "ContextMenu_NPCSquad_Follow": "Follow"
+    "ContextMenu_NPCSquad_Follow": "Follow",
+    "ContextMenu_NPCSquad_ViewInventory": "View backpack and equipment",
+    "ContextMenu_NPCSquad_Dress": "Dress companion",
+    "ContextMenu_NPCSquad_Wear": "Wear",
+    "ContextMenu_NPCSquad_Remove": "Remove",
+    "ContextMenu_NPCSquad_Inventory": "Inventory",
+    "ContextMenu_NPCSquad_Equipment": "Equipment",
+    "ContextMenu_NPCSquad_Worn": "Worn",
+    "ContextMenu_NPCSquad_Primary": "Primary hand",
+    "ContextMenu_NPCSquad_Secondary": "Secondary hand",
+    "ContextMenu_NPCSquad_BothHands": "Both hands",
+    "ContextMenu_NPCSquad_InventoryClosed": "Open your inventory to exchange items.",
+    "ContextMenu_NPCSquad_ItemMoved": "Item moved",
+    "ContextMenu_NPCSquad_NoRoom": "Container is full",
+    "ContextMenu_NPCSquad_InvalidTransfer": "Cannot transfer this item to that container",
+    "ContextMenu_NPCSquad_CannotWear": "Companion cannot wear this item",
+    "ContextMenu_NPCSquad_ActionFailed": "Could not complete the action"
 }

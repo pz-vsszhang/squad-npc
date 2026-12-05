@@ -1,4 +1,20 @@
 {
     "ContextMenu_NPCSquad_Stay": "原地待命",
-    "ContextMenu_NPCSquad_Follow": "跟随"
+    "ContextMenu_NPCSquad_Follow": "跟随",
+    "ContextMenu_NPCSquad_ViewInventory": "查看背包装配",
+    "ContextMenu_NPCSquad_Dress": "给同伴穿上",
+    "ContextMenu_NPCSquad_Wear": "穿戴",
+    "ContextMenu_NPCSquad_Remove": "脱下",
+    "ContextMenu_NPCSquad_Inventory": "基础物品栏",
+    "ContextMenu_NPCSquad_Equipment": "当前装配",
+    "ContextMenu_NPCSquad_Worn": "已穿戴",
+    "ContextMenu_NPCSquad_Primary": "主手",
+    "ContextMenu_NPCSquad_Secondary": "副手",
+    "ContextMenu_NPCSquad_BothHands": "双手",
+    "ContextMenu_NPCSquad_InventoryClosed": "请打开自己的物品栏后交换物品。",
+    "ContextMenu_NPCSquad_ItemMoved": "物品已移动",
+    "ContextMenu_NPCSquad_NoRoom": "容器已满",
+    "ContextMenu_NPCSquad_InvalidTransfer": "该物品无法转入此容器",
+    "ContextMenu_NPCSquad_CannotWear": "同伴无法穿戴这件物品",
+    "ContextMenu_NPCSquad_ActionFailed": "操作未能完成"
 }
